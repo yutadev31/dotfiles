@@ -8,26 +8,26 @@ fi
 
 shot_args=()
 case $1 in
-  --all) ;;
-  --monitor | --region)
-    slurp_args=()
-    if [[ $1 == --monitor ]]; then
-      slurp_args=(-o)
-    fi
+--all) ;;
+--monitor | --region)
+  slurp_args=()
+  if [[ $1 == --monitor ]]; then
+    slurp_args=(-o)
+  fi
 
-    selection=$(slurp "${slurp_args[@]}")
-    read -r position size <<< "$selection"
-    if [[ -z $position || -z $size ]]; then
-      printf 'No screenshot region selected.\n' >&2
-      exit 1
-    fi
+  selection=$(slurp "${slurp_args[@]}")
+  read -r position size <<<"$selection"
+  if [[ -z $position || -z $size ]]; then
+    printf 'No screenshot region selected.\n' >&2
+    exit 1
+  fi
 
-    shot_args=(-r "$position" "$size")
-    ;;
-  *)
-    printf 'Usage: screenshot --all | --monitor | --region\n' >&2
-    exit 2
-    ;;
+  shot_args=(-r "$position" "$size")
+  ;;
+*)
+  printf 'Usage: screenshot --all | --monitor | --region\n' >&2
+  exit 2
+  ;;
 esac
 
 directory=$HOME/Pictures/Screenshots
@@ -38,7 +38,7 @@ file=$directory/$timestamp.png
 temporary=$(mktemp -- "$directory/.screenshot.XXXXXXXX")
 trap 'rm -f -- "$temporary"' EXIT
 
-shot "${shot_args[@]}" > "$temporary"
+shot "${shot_args[@]}" >"$temporary"
 
 suffix=0
 until ln -T -- "$temporary" "$file" 2>/dev/null; do
@@ -51,5 +51,5 @@ until ln -T -- "$temporary" "$file" 2>/dev/null; do
   file=$directory/${timestamp}_$suffix.png
 done
 
-cpy < "$temporary"
+cpy <"$temporary"
 notify 'Screenshot copied to clipboard' "$file"
