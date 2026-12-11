@@ -44,4 +44,6 @@ vim.lsp.enable({
   "biome",
   "lua_ls",
   "stylua",
+  "java_language_server",
+  "jdtls",
 })

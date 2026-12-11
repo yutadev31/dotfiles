@@ -16,6 +16,7 @@
     audacity
     vlc
     prismlauncher
+    jetbrains.idea
 
     inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.chatgpt
   ];
