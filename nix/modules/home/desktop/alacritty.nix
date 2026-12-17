@@ -1,8 +1,10 @@
 {
+  xdg.configFile."alacritty/vesper.toml".source = ../../../../home/.config/alacritty/vesper.toml;
+
   programs.alacritty = {
     enable = true;
-    theme = "tokyo_night_storm";
     settings = {
+      general.import = [ "~/.config/alacritty/vesper.toml" ];
       font = {
         size = 12;
         normal = {
@@ -27,7 +29,7 @@
           x = 12;
           y = 12;
         };
-        opacity = 0.95;
+        opacity = 1;
       };
     };
   };

@@ -1,0 +1,89 @@
+/* Generated from colors.json by scripts/generate_rofi.py. */
+* {
+    base: #12111A;
+    panel: #181725;
+    surface: #222033;
+    outline: #2D2A42;
+    foreground: #E7E4F5;
+    muted: #9088A8;
+    accent: #A5B4FC;
+    urgent: #F38BA8;
+
+    background-color: transparent;
+    text-color: @foreground;
+    border-color: @outline;
+}
+
+window {
+    background-color: @panel;
+    width: 520px;
+    border: 1px;
+    border-radius: 10px;
+    padding: 12px;
+}
+
+mainbox {
+    spacing: 8px;
+}
+
+inputbar {
+    background-color: @base;
+    border-radius: 6px;
+    padding: 8px;
+    spacing: 8px;
+}
+
+prompt {
+    text-color: @accent;
+}
+
+entry {
+    placeholder-color: @muted;
+}
+
+listview {
+    spacing: 4px;
+    lines: 8;
+    columns: 1;
+}
+
+element, button {
+    border-radius: 6px;
+    padding: 6px 8px;
+}
+
+element-icon {
+    margin: 0 8px 0 0;
+    size: 1em;
+}
+
+element-text, element-icon {
+    text-color: inherit;
+}
+
+element normal.active, element alternate.active {
+    text-color: @accent;
+}
+
+element normal.urgent, element alternate.urgent {
+    text-color: @urgent;
+}
+
+element selected.normal, button selected {
+    background-color: @surface;
+    text-color: @accent;
+}
+
+element selected.active {
+    background-color: @accent;
+    text-color: @base;
+}
+
+element selected.urgent {
+    background-color: @urgent;
+    text-color: @base;
+}
+
+scrollbar {
+    handle-color: @muted;
+}

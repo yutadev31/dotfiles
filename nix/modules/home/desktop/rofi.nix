@@ -1,10 +1,10 @@
 { pkgs, ... }: {
-  xdg.dataFile."rofi/themes/tokyonight.rasi".source =
-    ../../../../home/.local/share/rofi/themes/tokyonight.rasi;
+  xdg.dataFile."rofi/themes/vesper.rasi".source =
+    ../../../../home/.local/share/rofi/themes/vesper.rasi;
 
   programs.rofi = {
     enable = true;
-    theme = "tokyonight";
+    theme = "vesper";
     settings = {
       terminal = "${pkgs.alacritty}/bin/alacritty";
     };

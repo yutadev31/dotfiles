@@ -2,4 +2,4 @@ configuration {
   show-icons: true;
 }
 
-@theme "tokyonight"
+@theme "vesper"
