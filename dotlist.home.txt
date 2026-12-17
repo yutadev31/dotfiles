@@ -27,5 +27,6 @@ i3 .config/i3/config.d/*.conf
 sway .config/sway/config
 sway .config/sway/config.d/*.conf
 hyprland .config/hypr/hyprland.lua
+hyprland .config/hypr/hyprpaper.conf
 hyprland .config/hypr/config/*.lua
 niri .config/niri/config.kdl

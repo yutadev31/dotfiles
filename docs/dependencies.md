@@ -81,6 +81,7 @@ Install these when `hyprland=yes`:
 | Package | Purpose |
 | --- | --- |
 | `hyprland` | Wayland compositor |
+| `hyprpaper` | Wallpaper utility started by Hyprland |
 
 ## niri (Wayland)
 

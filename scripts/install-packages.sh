@@ -106,6 +106,7 @@ install_arch() {
       dbus \
       grim \
       hyprland \
+      hyprpaper \
       slurp \
       waybar \
       wl-clipboard
@@ -183,6 +184,7 @@ install_void() {
       elogind \
       grim \
       hyprland \
+      hyprpaper \
       mesa-dri \
       slurp \
       waybar \
