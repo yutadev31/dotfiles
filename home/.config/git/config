@@ -2,10 +2,12 @@
 	gpgsign = true
 
 [credential "https://gist.github.com"]
-	helper = "gh auth git-credential"
+	helper = 
+	helper = !/nix/store/f2spm7nzf3vcj79zl6lwrw0pr57y86qw-gh-2.106.1/bin/.gh-wrapped auth git-credential
 
 [credential "https://github.com"]
-	helper = "gh auth git-credential"
+	helper = 
+	helper = !/nix/store/f2spm7nzf3vcj79zl6lwrw0pr57y86qw-gh-2.106.1/bin/.gh-wrapped auth git-credential
 
 [init]
 	defaultBranch = "main"

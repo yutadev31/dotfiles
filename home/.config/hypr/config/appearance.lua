@@ -26,5 +26,5 @@ hl.config({
 
 hl.window_rule({
   match = { class = "Alacritty" },
-  opacity = "0.95",
+  opacity = "0.87",
 })
