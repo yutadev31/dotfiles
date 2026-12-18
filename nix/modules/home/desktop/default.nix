@@ -1,51 +1,27 @@
-{ pkgs, inputs, ... }:
-let
-  system = pkgs.stdenv.hostPlatform.system;
-
-  screenshot = pkgs.writeShellApplication {
-    name = "screenshot";
-    runtimeInputs = [
-      pkgs.coreutils
-      pkgs.slurp
-      inputs.shot.packages.${system}.default
-      inputs.cpst.packages.${system}.default
-      inputs.notify.packages.${system}.default
-    ];
-    text = builtins.readFile ./screenshot.sh;
-  };
-in
 {
   imports = [
-    ./alacritty.nix
-    ./dunst.nix
-    ./fcitx5.nix
-    ./hyprland.nix
-    ./rofi.nix
+    # ./fcitx5.nix
     ./keyring.nix
     ./theme.nix
-    ./apps
   ];
 
-  home.packages = with pkgs; [
-    xdg-user-dirs
-    xdg-utils
-    dconf
-    slurp
-    playerctl
-    pavucontrol
-    brightnessctl
-    hyprpicker
-    xdg-desktop-portal-gtk
-    xdg-desktop-portal-gnome
-
-    inputs.rubar.packages.${system}.default
-    inputs.cpst.packages.${system}.default
-    inputs.shot.packages.${system}.default
-    inputs.notify.packages.${system}.default
-    screenshot
-  ];
-
-  xdg.configFile."rubar/config.toml".source = ../../../../home/.config/rubar/config.toml;
+  # home.packages = with pkgs; [
+  #   xdg-user-dirs
+  #   xdg-utils
+  #   dconf
+  #   slurp
+  #   playerctl
+  #   pavucontrol
+  #   brightnessctl
+  #   hyprpicker
+  #   xdg-desktop-portal-gtk
+  #   xdg-desktop-portal-gnome
+  #
+  #   inputs.rubar.packages.${system}.default
+  #   inputs.cpst.packages.${system}.default
+  #   inputs.shot.packages.${system}.default
+  #   inputs.notify.packages.${system}.default
+  # ];
 
   services.gammastep = {
     enable = true;

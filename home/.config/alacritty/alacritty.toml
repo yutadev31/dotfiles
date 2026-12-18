@@ -10,4 +10,3 @@ bold_italic = { family = "Hack Nerd Font", style = "Bold Italic" }
 
 [window]
 padding = { x = 12, y = 12 }
-opacity = 0.95

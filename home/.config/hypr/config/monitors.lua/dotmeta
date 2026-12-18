@@ -1,4 +1,11 @@
 #!/bin/sh
 set -eu
 
-echo default.lua
+case "$(hostname)" in
+  laptop2)
+    echo "laptop2.lua"
+    ;;
+  *)
+    echo "default.lua"
+    ;;
+esac

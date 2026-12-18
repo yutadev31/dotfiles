@@ -1,0 +1,16 @@
+[commit]
+	gpgsign = true
+
+[credential "https://gist.github.com"]
+	helper = "gh auth git-credential"
+
+[credential "https://github.com"]
+	helper = "gh auth git-credential"
+
+[init]
+	defaultBranch = "main"
+
+[user]
+	email = "yuta256dev@gmail.com"
+	name = "Yuta"
+	signingkey = "732638DCBAA59D65"

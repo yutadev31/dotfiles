@@ -5,9 +5,12 @@ base .profile
 base .shrc
 base .bashrc
 base .zshrc
+base .codex/AGENTS.md
 base .config/aliases.sh
+base .config/btop
 base .config/fastfetch
 base .config/fish/config.fish
+base .config/git
 base .config/nvim/init.lua
 base .config/nvim/lsp
 base .config/nvim/lua
@@ -29,4 +32,5 @@ sway .config/sway/config.d/*.conf
 hyprland .config/hypr/hyprland.lua
 hyprland .config/hypr/hyprpaper.conf
 hyprland .config/hypr/config/*.lua
+hyprland .config/systemd/user/hyprland-session.target
 niri .config/niri/config.kdl
