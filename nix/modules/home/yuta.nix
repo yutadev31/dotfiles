@@ -77,6 +77,7 @@ in
       slack
       vlc
       vscode
+      inputs.llm-agents.packages.${system}.orca
     ];
   };
 }
