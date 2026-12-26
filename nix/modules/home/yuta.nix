@@ -45,7 +45,9 @@ in
       brightnessctl
       dconf
       dunst
+      hypridle
       hyprland
+      hyprlock
       hyprpaper
       hyprpicker
       playerctl

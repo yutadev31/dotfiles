@@ -29,6 +29,8 @@ i3 .config/i3/config.d/*.conf
 sway .config/sway/config
 sway .config/sway/config.d/*.conf
 hyprland .config/hypr/hyprland.lua
+hyprland .config/hypr/hypridle.conf
+hyprland .config/hypr/hyprlock.conf
 hyprland .config/hypr/hyprpaper.conf
 hyprland .config/hypr/config/*.lua
 hyprland .config/systemd/user/hyprland-session.target
