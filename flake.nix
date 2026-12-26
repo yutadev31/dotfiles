@@ -19,6 +19,7 @@
       url = "github:zjeffer/split-monitor-workspaces";
       flake = false;
     };
+    horizon.url = "github:horizon-rust/horizon";
 
     rubar.url = "github:yutadev31/rubar/v0.2.0";
     cpst.url = "github:yutadev31/cpst/v0.5.0";

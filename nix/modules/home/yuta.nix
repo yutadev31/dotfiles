@@ -78,6 +78,7 @@ in
       vlc
       vscode
       inputs.llm-agents.packages.${system}.orca
+      inputs.horizon.packages.${pkgs.stdenv.hostPlatform.system}.horizon-launcher
     ];
   };
 }

@@ -24,6 +24,13 @@ vim.lsp.config("nixd", {
   },
 })
 
+vim.lsp.config("clangd", {
+  cmd = {
+    "clangd",
+    "--query-driver=/nix/store/*-gcc-wrapper-*/bin/g++",
+  },
+})
+
 vim.lsp.enable({
   "nixd",
   "pyright",
