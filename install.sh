@@ -449,6 +449,10 @@ remove_stale_links() {
     case "$scope" in
     home)
       if is_managed_link "$path" "$source"; then
+        if [ "$dry_run" = yes ]; then
+          echo "Would remove ~/$path"
+          continue
+        fi
         rm -f "$HOME/$path"
         printf '%s\t%s\n' "$path" "$source" >>"$stale_paths"
         echo "Remove ~/$path"
@@ -456,6 +460,10 @@ remove_stale_links() {
       ;;
     etc)
       if is_managed_etc_link "$path" "$source"; then
+        if [ "$dry_run" = yes ]; then
+          echo "Would remove /etc/$path"
+          continue
+        fi
         root_cmd rm -f "/etc/$path"
         printf '%s\t%s\n' "$path" "$source" >>"$etc_stale_paths"
         echo "Remove /etc/$path"
@@ -566,6 +574,7 @@ install_files() {
   echo "Installing files..."
 
   while IFS= read -r path; do
+    [ -n "$path" ] || continue
     install_file "$path"
   done <<EOF
 $managed_list
@@ -647,7 +656,11 @@ uninstall_links() {
     echo "Remove installed dotfiles state: $state_file"
   fi
 
-  echo "Uninstalled dotfiles successfully."
+  if [ "$dry_run" = yes ]; then
+    echo "Uninstall preview complete."
+  else
+    echo "Uninstalled dotfiles successfully."
+  fi
 }
 
 finish() {
@@ -661,17 +674,18 @@ install() {
 
   preflight
   build_state
-  if [ "$dry_run" = "no" ]; then
-    remove_stale_links
-  fi
+  remove_stale_links
   install_files
   install_etc_files
   if [ "$dry_run" = "no" ]; then
     save_state
   fi
-  finish
-
-  echo "Installed dotfiles successfully."
+  if [ "$dry_run" = yes ]; then
+    echo "Installation preview complete."
+  else
+    finish
+    echo "Installed dotfiles successfully."
+  fi
 }
 
 if [ "$uninstall" = yes ]; then
