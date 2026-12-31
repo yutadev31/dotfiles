@@ -43,14 +43,10 @@ etc_backup_root=/etc/.dotfiles-backup
 etc_backup_dir=
 state_root=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
 state_file=$state_root/installed
-moved_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-moved.XXXXXX")
-created_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-created.XXXXXX")
-etc_moved_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-moved.XXXXXX")
-etc_created_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-created.XXXXXX")
-stale_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-stale.XXXXXX")
-etc_stale_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-stale.XXXXXX")
-stale_list=$(mktemp "\${TMPDIR:-/tmp}/dotfiles-stale.XXXXXX")
-new_state=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-state.XXXXXX")
+work_dir=
+lock_dir=
+pending_state=
+committed=no
 
 path_exists() {
   _path_exists_target=${1:?path_exists: missing path}
@@ -103,14 +99,20 @@ cleanup() {
   status=$?
   trap - EXIT HUP INT TERM
   set +e
-  if [ "$status" -ne 0 ] && [ "${committed:-no}" = no ]; then
+  if [ "$status" -ne 0 ] && [ "$committed" = no ] && [ -n "$work_dir" ]; then
     echo "$operation failed; restoring changed paths..." >&2
     rollback
   fi
-  rm -f "$moved_paths" "$created_paths" "$etc_moved_paths" "$etc_created_paths" \
-    "$stale_paths" "$etc_stale_paths" "$new_state" "$stale_list"
-  if [ -n "${pending_state:-}" ]; then
-    rm -f "$pending_state"
+  if [ -n "$pending_state" ]; then
+    rm -f "$pending_state" || status=1
+  fi
+
+  if [ -n "$work_dir" ]; then
+    rm -f "$work_dir"/* && rmdir "$work_dir" || status=1
+  fi
+
+  if [ -n "$lock_dir" ]; then
+    rmdir "$lock_dir" || status=1
   fi
   exit "$status"
 }
@@ -464,7 +466,6 @@ remove_stale_links() {
 }
 
 save_state() {
-  mkdir -p "$state_root"
   pending_state=$(mktemp "$state_root/.installed.XXXXXX")
   cat "$new_state" >"$pending_state"
   mv "$pending_state" "$state_file"
@@ -667,6 +668,29 @@ install() {
     echo "Installed dotfiles successfully."
   fi
 }
+
+if [ "$dry_run" = no ]; then
+  mkdir -p "$state_root"
+  if ! mkdir "$state_root/lock"; then
+    echo "Error: cannot acquire installer lock: $state_root/lock" >&2
+    exit 1
+  fi
+  lock_dir=$state_root/lock
+fi
+
+work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-install.XXXXXXXX")
+moved_paths=$work_dir/moved
+created_paths=$work_dir/created
+etc_moved_paths=$work_dir/etc-moved
+etc_created_paths=$work_dir/etc-created
+stale_paths=$work_dir/stale
+etc_stale_paths=$work_dir/etc-stale
+stale_list=$work_dir/list
+new_state=$work_dir/state
+for log in "$moved_paths" "$created_paths" "$etc_moved_paths" "$etc_created_paths" \
+  "$stale_paths" "$etc_stale_paths" "$new_state"; do
+  : >"$log"
+done
 
 validate_state
 
