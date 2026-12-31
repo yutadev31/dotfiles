@@ -36,6 +36,7 @@ done
 
 dotdir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 
+installer_uid=$(id -u)
 backup_root="$HOME/.dotfiles-backup"
 backup_dir=
 etc_backup_root=/etc/.dotfiles-backup
@@ -48,6 +49,7 @@ etc_moved_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-moved.XXXXXX")
 etc_created_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-created.XXXXXX")
 stale_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-stale.XXXXXX")
 etc_stale_paths=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-etc-stale.XXXXXX")
+stale_list=$(mktemp "\${TMPDIR:-/tmp}/dotfiles-stale.XXXXXX")
 new_state=$(mktemp "${TMPDIR:-/tmp}/dotfiles-install-state.XXXXXX")
 
 path_exists() {
@@ -106,7 +108,7 @@ cleanup() {
     rollback
   fi
   rm -f "$moved_paths" "$created_paths" "$etc_moved_paths" "$etc_created_paths" \
-    "$stale_paths" "$etc_stale_paths" "$new_state"
+    "$stale_paths" "$etc_stale_paths" "$new_state" "$stale_list"
   if [ -n "${pending_state:-}" ]; then
     rm -f "$pending_state"
   fi
@@ -189,26 +191,23 @@ EOF
 selected_paths() {
   list=${1:?selected_paths: missing list}
   awk -v enabled_scopes="$enabled_scopes" -v known_scopes="$known_scopes" '
+    BEGIN {
+      n = split(known_scopes, names, ",")
+      for (i = 1; i <= n; i++) known[names[i]] = 1
+      n = split(enabled_scopes, names, ",")
+      for (i = 1; i <= n; i++) enabled[names[i]] = 1
+    }
     /^[[:space:]]*($|#)/ { next }
     NF != 2 {
       printf "Error: invalid dotlist entry on line %d: expected scope and path\n", NR > "/dev/stderr"
       invalid = 1
       next
     }
+    $1 in known {
+      if ($1 in enabled) print $2
+      next
+    }
     {
-      count = split(known_scopes, scopes, ",")
-      for (i = 1; i <= count; i++) {
-        if ($1 == scopes[i]) {
-          enabled_count = split(enabled_scopes, enabled, ",")
-          for (j = 1; j <= enabled_count; j++) {
-            if ($1 == enabled[j]) {
-              print $2
-              break
-            }
-          }
-          next
-        }
-      }
       printf "Error: invalid dotlist scope on line %d: %s\n", NR, $1 > "/dev/stderr"
       invalid = 1
     }
@@ -275,26 +274,25 @@ validate_managed_paths() {
       next
     }
     {
-      for (i = 1; i <= count; i++) {
-        if ($0 == paths[i] || index($0, paths[i] "/") == 1 || index(paths[i], $0 "/") == 1) {
-          printf "Error: managed paths must not overlap: %s and %s\n", paths[i], $0 > "/dev/stderr"
-          invalid = 1
+      if ($0 in paths) {
+        print "Error: duplicate managed path: " $0 > "/dev/stderr"
+        invalid = 1
+      }
+      paths[$0] = 1
+    }
+    END {
+      for (path in paths) {
+        parent = path
+        while (sub(/\/[^/]+$/, "", parent)) {
+          if (parent in paths) {
+            print "Error: managed paths must not overlap: " parent " and " path > "/dev/stderr"
+            invalid = 1
+          }
         }
       }
-      paths[++count] = $0
+      exit invalid
     }
-    END { exit invalid }
   '
-}
-
-state_has_path() {
-  state=${1:?state_has_path: missing state}
-  scope=${2:?state_has_path: missing scope}
-  path=${3:?state_has_path: missing path}
-
-  [ -f "$state" ] || return 1
-  awk -F '	' -v expected_scope="$scope" -v expected_path="$path" \
-    '$1 == expected_scope && $2 == expected_path { found = 1 } END { exit !found }' "$state"
 }
 
 record_state_path() {
@@ -305,7 +303,7 @@ record_state_path() {
 }
 
 root_cmd() {
-  if [ "$(id -u)" -eq 0 ]; then
+  if [ "$installer_uid" -eq 0 ]; then
     "$@"
   else
     sudo "$@"
@@ -400,7 +398,7 @@ preflight() {
 
   etc_managed_list=$(managed_paths dotlist.etc.txt) || exit 1
   validate_managed_paths "$etc_managed_list" || exit 1
-  if { [ -n "$etc_managed_list" ] || { [ -f "$state_file" ] && grep -q "^etc	" "$state_file"; }; } && [ "$dry_run" = no ] && [ "$(id -u)" -ne 0 ]; then
+  if { [ -n "$etc_managed_list" ] || { [ -f "$state_file" ] && grep -q "^etc	" "$state_file"; }; } && [ "$dry_run" = no ] && [ "$installer_uid" -ne 0 ]; then
     command -v sudo >/dev/null 2>&1 || {
       echo 'Error: sudo is required to install files under /etc.' >&2
       exit 1
@@ -428,9 +426,12 @@ EOF
 remove_stale_links() {
   [ -f "$state_file" ] || return 0
 
-  while IFS='	' read -r scope path source; do
-    [ -n "$scope" ] || continue
-    state_has_path "$new_state" "$scope" "$path" && continue
+  awk -F '\t' '
+    FILENAME == ARGV[1] { keep[$1, $2] = 1; next }
+    !(($1, $2) in keep)
+  ' "$new_state" "$state_file" >"$stale_list"
+
+  while IFS='\t' read -r scope path source; do
 
     case "$scope" in
     home)
@@ -459,7 +460,7 @@ remove_stale_links() {
       echo "Warning: ignoring invalid scope in $state_file: $scope" >&2
       ;;
     esac
-  done <"$state_file"
+  done <"$stale_list"
 }
 
 save_state() {
@@ -569,7 +570,7 @@ install_files() {
 preflight_uninstall() {
   [ -f "$state_file" ] || return 0
   [ "$dry_run" = no ] || return 0
-  [ "$(id -u)" -eq 0 ] && return 0
+  [ "$installer_uid" -eq 0 ] && return 0
 
   if awk -F '	' '$1 == "etc" { found = 1 } END { exit !found }' "$state_file"; then
     command -v sudo >/dev/null 2>&1 || {
