@@ -55,10 +55,11 @@ run_for_scope() {
   if [ "$1" = etc ] && [ "$installer_uid" -ne 0 ]; then
     shift
     sudo "$@"
-  else
-    shift
-    "$@"
+    return
   fi
+
+  shift
+  "$@"
 }
 
 journal() {
@@ -86,7 +87,7 @@ undo() {
     fi
     ;;
   mkdir)
-    if path_exists "$3"; then run_for_scope "$2" rmdir "$3"; fi
+    if run_for_scope "$2" test -d "$3"; then run_for_scope "$2" rmdir "$3"; fi
     ;;
   *) return 1 ;;
   esac
@@ -327,17 +328,16 @@ record_state_path() {
 
 is_managed_link() {
   [ -L "$1" ] || return 1
-  source=$2
   target=$(readlink "$1") || return 1
   case "$target" in
   /*) ;;
   *) target=$(dirname "$1")/$target ;;
   esac
 
-  [ "$target" != "$source" ] || return 0
+  [ "$target" != "$2" ] || return 0
   target_dir=$(CDPATH= cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
-  source_dir=$(CDPATH= cd -P "$(dirname "$source")" && pwd)
-  [ "$target_dir/$(basename "$target")" = "$source_dir/$(basename "$source")" ]
+  source_dir=$(CDPATH= cd -P "$(dirname "$2")" && pwd) || return 1
+  [ "$target_dir/$(basename "$target")" = "$source_dir/$(basename "$2")" ]
 }
 
 resolve_source() {
@@ -414,7 +414,6 @@ build_removals() {
     FILENAME == ARGV[1] { keep[$1, $2] = 1; next }
     !(($1, $2) in keep)
   ' "$new_state" "$state_file" >"$stale_list"
-
 }
 
 select_area() {
@@ -452,7 +451,7 @@ save_state() {
 }
 
 ensure_parent() {
-  if [ -d "$1" ]; then return 0; fi
+  if run_for_scope "$area" test -d "$1"; then return 0; fi
 
   ensure_parent "$(dirname "$1")"
   journal mkdir "$area" "$1" -
@@ -462,8 +461,9 @@ ensure_parent() {
 backup_path() {
   if [ -z "$current_backup" ]; then
     backup_root=$base/.dotfiles-backup
-    run_for_scope "$area" mkdir -p "$backup_root"
+    ensure_parent "$backup_root"
     current_backup=$(run_for_scope "$area" mktemp -d "$backup_root/install.XXXXXXXX")
+    journal mkdir "$area" "$current_backup" -
     case "$area" in
     home) backup_dir=$current_backup ;;
     etc) etc_backup_dir=$current_backup ;;
@@ -471,7 +471,7 @@ backup_path() {
   fi
 
   backup_target=$current_backup/$relative
-  run_for_scope "$area" mkdir -p "$(dirname "$backup_target")"
+  ensure_parent "$(dirname "$backup_target")"
   journal move "$area" "$destination" "$backup_target"
   run_for_scope "$area" mv "$destination" "$backup_target"
   echo "Move $label/$relative to $backup_target"
