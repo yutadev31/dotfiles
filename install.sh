@@ -37,9 +37,7 @@ done
 dotdir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
 
 installer_uid=$(id -u)
-backup_root="$HOME/.dotfiles-backup"
 backup_dir=
-etc_backup_root=/etc/.dotfiles-backup
 etc_backup_dir=
 state_root=${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles
 state_file=$state_root/installed
@@ -53,55 +51,78 @@ path_exists() {
   [ -e "$_path_exists_target" ] || [ -L "$_path_exists_target" ]
 }
 
-reverse_paths() {
-  awk '{ paths[NR] = $0 } END { for (i = NR; i > 0; i--) print paths[i] }' "$1"
+run_for_scope() {
+  if [ "$1" = etc ] && [ "$installer_uid" -ne 0 ]; then
+    shift
+    sudo "$@"
+  else
+    shift
+    "$@"
+  fi
+}
+
+journal() {
+  printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" >>"$history"
+}
+
+undo() {
+  case "$1" in
+  create)
+    if ! path_exists "$3"; then return 0; fi
+    [ -L "$3" ] && [ "$(readlink "$3")" = "$4" ] && run_for_scope "$2" rm "$3"
+    ;;
+  remove)
+    if path_exists "$3"; then
+      [ -L "$3" ] && [ "$(readlink "$3")" = "$4" ]
+    else
+      run_for_scope "$2" ln -s "$4" "$3"
+    fi
+    ;;
+  move)
+    if run_for_scope "$2" test -e "$4" || run_for_scope "$2" test -L "$4"; then
+      ! path_exists "$3" && run_for_scope "$2" mv "$4" "$3"
+    else
+      path_exists "$3"
+    fi
+    ;;
+  mkdir)
+    if path_exists "$3"; then run_for_scope "$2" rmdir "$3"; fi
+    ;;
+  *) return 1 ;;
+  esac
 }
 
 rollback() {
-  [ "$dry_run" = "yes" ] && return
+  if ! awk '{ lines[NR] = $0 } END { for (i = NR; i > 0; i--) print lines[i] }' \
+    "$history" >"$work_dir/reverse"; then
+    echo "Error: cannot read rollback history." >&2
+    return 1
+  fi
 
-  reverse_paths "$created_paths" | while IFS= read -r path; do
-    rm -f "$HOME/$path"
-  done
-
-  reverse_paths "$moved_paths" | while IFS= read -r path; do
-    if [ -e "$backup_dir/$path" ] || [ -L "$backup_dir/$path" ]; then
-      mkdir -p "$(dirname "$HOME/$path")"
-      mv "$backup_dir/$path" "$HOME/$path"
+  rollback_errors=0
+  while IFS='	' read -r action area destination original; do
+    if ! undo "$action" "$area" "$destination" "$original"; then
+      echo "Error: failed to undo $action for $destination ($original)" >&2
+      rollback_errors=$((rollback_errors + 1))
     fi
-  done
+  done <"$work_dir/reverse"
 
-  reverse_paths "$etc_created_paths" | while IFS= read -r path; do
-    root_cmd rm -f "/etc/$path"
-  done
-
-  reverse_paths "$etc_moved_paths" | while IFS= read -r path; do
-    if root_cmd test -e "$etc_backup_dir/$path" || root_cmd test -L "$etc_backup_dir/$path"; then
-      root_cmd mkdir -p "$(dirname "/etc/$path")"
-      root_cmd mv "$etc_backup_dir/$path" "/etc/$path"
-    fi
-  done
-
-  reverse_paths "$stale_paths" | while IFS='	' read -r path source; do
-    [ -n "$path" ] || continue
-    mkdir -p "$(dirname "$HOME/$path")"
-    ln -s "$source" "$HOME/$path"
-  done
-
-  reverse_paths "$etc_stale_paths" | while IFS='	' read -r path source; do
-    [ -n "$path" ] || continue
-    root_cmd mkdir -p "$(dirname "/etc/$path")"
-    root_cmd ln -s "$source" "/etc/$path"
-  done
+  if [ "$rollback_errors" -gt 0 ]; then
+    echo "Error: $rollback_errors rollback operations failed." >&2
+    return 1
+  fi
 }
 
 cleanup() {
   status=$?
   trap - EXIT HUP INT TERM
   set +e
-  if [ "$status" -ne 0 ] && [ "$committed" = no ] && [ -n "$work_dir" ]; then
+  if [ "$status" -ne 0 ] && [ "$committed" = no ] && [ -n "$work_dir" ] && [ -s "$work_dir/history" ]; then
     echo "$operation failed; restoring changed paths..." >&2
-    rollback
+    if ! rollback; then
+      echo "Recovery history retained in $work_dir" >&2
+      work_dir=
+    fi
   fi
   if [ -n "$pending_state" ]; then
     rm -f "$pending_state" || status=1
@@ -304,42 +325,13 @@ record_state_path() {
   printf '%s\t%s\t%s\n' "$scope" "$path" "$source" >>"$new_state"
 }
 
-root_cmd() {
-  if [ "$installer_uid" -eq 0 ]; then
-    "$@"
-  else
-    sudo "$@"
-  fi
-}
-
 is_managed_link() {
-  path=${1:?is_managed_link: missing path}
-  source=${2:-}
-
-  [ -L "$HOME/$path" ] || return 1
-
-  target=$(readlink "$HOME/$path")
+  [ -L "$1" ] || return 1
+  source=$2
+  target=$(readlink "$1") || return 1
   case "$target" in
   /*) ;;
-  *) target=$(dirname "$HOME/$path")/$target ;;
-  esac
-
-  [ "$target" != "$source" ] || return 0
-  target_dir=$(CDPATH= cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
-  source_dir=$(CDPATH= cd -P "$(dirname "$source")" && pwd)
-  [ "$target_dir/$(basename "$target")" = "$source_dir/$(basename "$source")" ]
-}
-
-is_managed_etc_link() {
-  path=${1:?is_managed_etc_link: missing path}
-  source=${2:-}
-
-  [ -L "/etc/$path" ] || return 1
-
-  target=$(readlink "/etc/$path")
-  case "$target" in
-  /*) ;;
-  *) target=$(dirname "/etc/$path")/$target ;;
+  *) target=$(dirname "$1")/$target ;;
   esac
 
   [ "$target" != "$source" ] || return 0
@@ -385,28 +377,17 @@ resolve_source() {
 preflight() {
   load_configuration
 
-  if [ ! -f "$dotdir/dotlist.home.txt" ]; then
-    echo "Error: dotfile list does not exist: $dotdir/dotlist.home.txt" >&2
-    exit 1
-  fi
-
-  managed_list=$(managed_paths dotlist.home.txt) || exit 1
-  validate_managed_paths "$managed_list" || exit 1
-
-  if [ ! -f "$dotdir/dotlist.etc.txt" ]; then
-    echo "Error: dotfile list does not exist: $dotdir/dotlist.etc.txt" >&2
-    exit 1
-  fi
-
-  etc_managed_list=$(managed_paths dotlist.etc.txt) || exit 1
-  validate_managed_paths "$etc_managed_list" || exit 1
-  if { [ -n "$etc_managed_list" ] || { [ -f "$state_file" ] && grep -q "^etc	" "$state_file"; }; } && [ "$dry_run" = no ] && [ "$installer_uid" -ne 0 ]; then
-    command -v sudo >/dev/null 2>&1 || {
-      echo 'Error: sudo is required to install files under /etc.' >&2
+  for area in home etc; do
+    list=dotlist.$area.txt
+    if [ ! -f "$dotdir/$list" ]; then
+      echo "Error: dotfile list does not exist: $dotdir/$list" >&2
       exit 1
-    }
-    sudo -v
-  fi
+    fi
+
+    managed_list=$(managed_paths "$list")
+    validate_managed_paths "$managed_list"
+    record_sources "$area" "$managed_list"
+  done
 }
 
 record_sources() {
@@ -425,7 +406,8 @@ $2
 EOF
 }
 
-remove_stale_links() {
+build_removals() {
+  : >"$stale_list"
   [ -f "$state_file" ] || return 0
 
   awk -F '\t' '
@@ -433,35 +415,32 @@ remove_stale_links() {
     !(($1, $2) in keep)
   ' "$new_state" "$state_file" >"$stale_list"
 
-  while IFS='\t' read -r scope path source; do
+}
 
-    case "$scope" in
-    home)
-      if is_managed_link "$path" "$source"; then
-        if [ "$dry_run" = yes ]; then
-          echo "Would remove ~/$path"
-          continue
-        fi
-        rm -f "$HOME/$path"
-        printf '%s\t%s\n' "$path" "$source" >>"$stale_paths"
-        echo "Remove ~/$path"
+select_area() {
+  case "$1" in
+  home) base=$HOME; label='~'; current_backup=$backup_dir ;;
+  etc) base=/etc; label=/etc; current_backup=$etc_backup_dir ;;
+  *) exit 1 ;;
+  esac
+}
+
+remove_links() {
+  while IFS='	' read -r area relative expected; do
+    select_area "$area"
+    destination=$base/$relative
+    if is_managed_link "$destination" "$expected"; then
+      if [ "$dry_run" = yes ]; then
+        echo "Would remove $label/$relative"
+      else
+        original=$(readlink "$destination")
+        journal remove "$area" "$destination" "$original"
+        run_for_scope "$area" rm "$destination"
+        echo "Remove $label/$relative"
       fi
-      ;;
-    etc)
-      if is_managed_etc_link "$path" "$source"; then
-        if [ "$dry_run" = yes ]; then
-          echo "Would remove /etc/$path"
-          continue
-        fi
-        root_cmd rm -f "/etc/$path"
-        printf '%s\t%s\n' "$path" "$source" >>"$etc_stale_paths"
-        echo "Remove /etc/$path"
-      fi
-      ;;
-    *)
-      echo "Warning: ignoring invalid scope in $state_file: $scope" >&2
-      ;;
-    esac
+    elif [ "$uninstall" = yes ]; then
+      echo "Leave $label/$relative (not a symlink to this repository)"
+    fi
   done <"$stale_list"
 }
 
@@ -472,171 +451,64 @@ save_state() {
   committed=yes
 }
 
-ensure_backup_dir() {
-  if [ -n "$backup_dir" ]; then return; fi
+ensure_parent() {
+  if [ -d "$1" ]; then return 0; fi
 
-  mkdir -p "$backup_root"
-  backup_dir=$(mktemp -d "$backup_root/install.XXXXXXXX")
+  ensure_parent "$(dirname "$1")"
+  journal mkdir "$area" "$1" -
+  run_for_scope "$area" mkdir "$1"
 }
 
 backup_path() {
-  _backup_path_name=${1:?backup_path: missing path}
-  _backup_path_target=${2:?backup_path: missing target}
-
-  ensure_backup_dir
-  mkdir -p "$(dirname "$backup_dir/$_backup_path_name")"
-  printf '%s\n' "$_backup_path_name" >>"$moved_paths"
-  mv "$_backup_path_target" "$backup_dir/$_backup_path_name"
-  echo "Move ~/$_backup_path_name to $backup_dir/$_backup_path_name"
-}
-
-create_link() {
-  _create_link_path=${1:?create_link: missing path}
-  _create_link_target=${2:?create_link: missing target}
-
-  mkdir -p "$(dirname "$_create_link_path")"
-  ln -s "$_create_link_target" "$_create_link_path"
-  printf '%s\n' "${_create_link_path#"$HOME/"}" >>"$created_paths"
-}
-
-install_file() {
-  path=${1:?install_file: missing path}
-  source=$2
-
-  # Leave links created by this installer untouched.
-  if is_managed_link "$path" "$source"; then return; fi
-
-  if [ "$dry_run" = "yes" ]; then
-    if [ -e "$HOME/$path" ] || [ -L "$HOME/$path" ]; then
-      echo "Would move ~/$path to a new backup directory"
-    fi
-    echo "Would create ~/$path"
-    return
+  if [ -z "$current_backup" ]; then
+    backup_root=$base/.dotfiles-backup
+    run_for_scope "$area" mkdir -p "$backup_root"
+    current_backup=$(run_for_scope "$area" mktemp -d "$backup_root/install.XXXXXXXX")
+    case "$area" in
+    home) backup_dir=$current_backup ;;
+    etc) etc_backup_dir=$current_backup ;;
+    esac
   fi
 
-  # Move an existing file, directory, or incorrect symbolic link aside.
-  if path_exists "$HOME/$path"; then
-    backup_path "$path" "$HOME/$path"
-  fi
-
-  # Create a symbolic link
-  create_link "$HOME/$path" "$source"
-  echo "Create ~/$path"
-}
-
-ensure_etc_backup_dir() {
-  if [ -n "$etc_backup_dir" ]; then return; fi
-
-  root_cmd mkdir -p "$etc_backup_root"
-  etc_backup_dir=$(root_cmd mktemp -d "$etc_backup_root/install.XXXXXXXX")
-}
-
-install_etc_file() {
-  path=${1:?install_etc_file: missing path}
-  source=$2
-
-  if is_managed_etc_link "$path" "$source"; then return; fi
-
-  if [ "$dry_run" = "yes" ]; then
-    if [ -e "/etc/$path" ] || [ -L "/etc/$path" ]; then
-      echo "Would move /etc/$path to a new backup directory"
-    fi
-    echo "Would create /etc/$path"
-    return
-  fi
-
-  if path_exists "/etc/$path"; then
-    ensure_etc_backup_dir
-    root_cmd mkdir -p "$(dirname "$etc_backup_dir/$path")"
-    printf '%s\n' "$path" >>"$etc_moved_paths"
-    root_cmd mv "/etc/$path" "$etc_backup_dir/$path"
-    echo "Move /etc/$path to $etc_backup_dir/$path"
-  fi
-
-  root_cmd mkdir -p "$(dirname "/etc/$path")"
-  root_cmd ln -s "$source" "/etc/$path"
-  printf '%s\n' "$path" >>"$etc_created_paths"
-  echo "Create /etc/$path"
+  backup_target=$current_backup/$relative
+  run_for_scope "$area" mkdir -p "$(dirname "$backup_target")"
+  journal move "$area" "$destination" "$backup_target"
+  run_for_scope "$area" mv "$destination" "$backup_target"
+  echo "Move $label/$relative to $backup_target"
 }
 
 install_files() {
-  while IFS='	' read -r scope path source; do
-    case "$scope" in
-    home) install_file "$path" "$source" ;;
-    etc) install_etc_file "$path" "$source" ;;
-    esac
+  while IFS='	' read -r area relative expected; do
+    select_area "$area"
+    destination=$base/$relative
+    if is_managed_link "$destination" "$expected"; then continue; fi
+
+    if [ "$dry_run" = yes ]; then
+      if path_exists "$destination"; then
+        echo "Would move $label/$relative to a new backup directory"
+      fi
+      echo "Would create $label/$relative"
+      continue
+    fi
+
+    if path_exists "$destination"; then backup_path; fi
+    ensure_parent "$(dirname "$destination")"
+    journal create "$area" "$destination" "$expected"
+    run_for_scope "$area" ln -s "$expected" "$destination"
+    echo "Create $label/$relative"
   done <"$new_state"
 }
 
-preflight_uninstall() {
-  [ -f "$state_file" ] || return 0
-  [ "$dry_run" = no ] || return 0
-  [ "$installer_uid" -eq 0 ] && return 0
+check_permissions() {
+  if [ "$dry_run" = yes ] || [ "$installer_uid" -eq 0 ]; then return 0; fi
 
-  if awk -F '	' '$1 == "etc" { found = 1 } END { exit !found }' "$state_file"; then
-    command -v sudo >/dev/null 2>&1 || {
-      echo 'Error: sudo is required to uninstall files under /etc.' >&2
+  needs_sudo=$(awk -F '	' '$1 == "etc" { print "yes"; exit }' "$new_state" "$stale_list")
+  if [ "$needs_sudo" = yes ]; then
+    if ! command -v sudo >/dev/null 2>&1; then
+      echo "Error: sudo is required to manage files under /etc." >&2
       exit 1
-    }
+    fi
     sudo -v
-  fi
-}
-
-uninstall_links() {
-  if [ ! -f "$state_file" ]; then
-    echo "No installed dotfiles state found: $state_file"
-    return 0
-  fi
-
-  preflight_uninstall
-  echo "Uninstalling dotfiles..."
-
-  while IFS='	' read -r scope path source; do
-    [ -n "$scope" ] || continue
-
-    case "$scope" in
-    home)
-      if is_managed_link "$path" "$source"; then
-        if [ "$dry_run" = yes ]; then
-          echo "Would remove ~/$path"
-        else
-          rm -f "$HOME/$path"
-          printf '%s\t%s\n' "$path" "$source" >>"$stale_paths"
-          echo "Remove ~/$path"
-        fi
-      else
-        echo "Leave ~/$path (not a symlink to this repository)"
-      fi
-      ;;
-    etc)
-      if is_managed_etc_link "$path" "$source"; then
-        if [ "$dry_run" = yes ]; then
-          echo "Would remove /etc/$path"
-        else
-          root_cmd rm -f "/etc/$path"
-          printf '%s\t%s\n' "$path" "$source" >>"$etc_stale_paths"
-          echo "Remove /etc/$path"
-        fi
-      else
-        echo "Leave /etc/$path (not a symlink to this repository)"
-      fi
-      ;;
-    *)
-      echo "Warning: ignoring invalid scope in $state_file: $scope" >&2
-      ;;
-    esac
-  done <"$state_file"
-
-  if [ "$dry_run" = no ]; then
-    rm -f "$state_file"
-    committed=yes
-    echo "Remove installed dotfiles state: $state_file"
-  fi
-
-  if [ "$dry_run" = yes ]; then
-    echo "Uninstall preview complete."
-  else
-    echo "Uninstalled dotfiles successfully."
   fi
 }
 
@@ -651,19 +523,31 @@ finish() {
 }
 
 install() {
-  echo "Installing dotfiles..."
-
-  preflight
-  record_sources home "$managed_list"
-  record_sources etc "$etc_managed_list"
-  remove_stale_links
-  install_files
-  if [ "$dry_run" = "no" ]; then
-    save_state
-  fi
-  if [ "$dry_run" = yes ]; then
-    echo "Installation preview complete."
+  if [ "$uninstall" = yes ]; then
+    operation=uninstallation
+    if [ ! -f "$state_file" ]; then
+      echo "No installed dotfiles state found: $state_file"
+      return 0
+    fi
+    echo "Uninstalling dotfiles..."
   else
+    echo "Installing dotfiles..."
+    preflight
+  fi
+
+  build_removals
+  check_permissions
+  remove_links
+  install_files
+
+  if [ "$dry_run" = yes ]; then
+    echo "$operation preview complete."
+  elif [ "$uninstall" = yes ]; then
+    rm "$state_file"
+    committed=yes
+    echo "Uninstalled dotfiles successfully."
+  else
+    save_state
     finish
     echo "Installed dotfiles successfully."
   fi
@@ -679,24 +563,11 @@ if [ "$dry_run" = no ]; then
 fi
 
 work_dir=$(mktemp -d "${TMPDIR:-/tmp}/dotfiles-install.XXXXXXXX")
-moved_paths=$work_dir/moved
-created_paths=$work_dir/created
-etc_moved_paths=$work_dir/etc-moved
-etc_created_paths=$work_dir/etc-created
-stale_paths=$work_dir/stale
-etc_stale_paths=$work_dir/etc-stale
+history=$work_dir/history
 stale_list=$work_dir/list
 new_state=$work_dir/state
-for log in "$moved_paths" "$created_paths" "$etc_moved_paths" "$etc_created_paths" \
-  "$stale_paths" "$etc_stale_paths" "$new_state"; do
-  : >"$log"
-done
+: >"$history"
+: >"$new_state"
 
 validate_state
-
-if [ "$uninstall" = yes ]; then
-  operation=uninstallation
-  uninstall_links
-else
-  install
-fi
+install
