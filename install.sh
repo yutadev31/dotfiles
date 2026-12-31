@@ -84,35 +84,39 @@ rollback() {
     fi
   done
 
-  reverse_records "$stale_paths" | while IFS='	' read -r path source; do
+  reverse_paths "$stale_paths" | while IFS='	' read -r path source; do
     [ -n "$path" ] || continue
     mkdir -p "$(dirname "$HOME/$path")"
     ln -s "$source" "$HOME/$path"
   done
 
-  reverse_records "$etc_stale_paths" | while IFS='	' read -r path source; do
+  reverse_paths "$etc_stale_paths" | while IFS='	' read -r path source; do
     [ -n "$path" ] || continue
     root_cmd mkdir -p "$(dirname "/etc/$path")"
     root_cmd ln -s "$source" "/etc/$path"
   done
 }
 
-reverse_records() {
-  awk '{ records[NR] = $0 } END { for (i = NR; i > 0; i--) print records[i] }' "$1"
-}
-
 cleanup() {
   status=$?
-  if [ "$status" -ne 0 ]; then
+  trap - EXIT HUP INT TERM
+  set +e
+  if [ "$status" -ne 0 ] && [ "${committed:-no}" = no ]; then
     echo "$operation failed; restoring changed paths..." >&2
     rollback
   fi
   rm -f "$moved_paths" "$created_paths" "$etc_moved_paths" "$etc_created_paths" \
     "$stale_paths" "$etc_stale_paths" "$new_state"
+  if [ -n "${pending_state:-}" ]; then
+    rm -f "$pending_state"
+  fi
   exit "$status"
 }
 
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 load_configuration() {
   if [ ! -f "$dotdir/dotconf.sh" ]; then
@@ -460,7 +464,10 @@ remove_stale_links() {
 
 save_state() {
   mkdir -p "$state_root"
-  mv "$new_state" "$state_file"
+  pending_state=$(mktemp "$state_root/.installed.XXXXXX")
+  cat "$new_state" >"$pending_state"
+  mv "$pending_state" "$state_file"
+  committed=yes
 }
 
 ensure_backup_dir() {
@@ -620,6 +627,7 @@ uninstall_links() {
 
   if [ "$dry_run" = no ]; then
     rm -f "$state_file"
+    committed=yes
     echo "Remove installed dotfiles state: $state_file"
   fi
 
