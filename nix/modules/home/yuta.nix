@@ -45,7 +45,7 @@ in
       brightnessctl
       dconf
       dunst
-      hypridle
+      # hypridle
       hyprland
       hyprlock
       hyprpaper

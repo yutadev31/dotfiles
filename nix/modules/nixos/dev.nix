@@ -18,8 +18,8 @@
   };
 
   # Ollama
-  services.ollama = {
-    enable = true;
-    package = pkgs.ollama-vulkan;
-  };
+  # services.ollama = {
+  #   enable = true;
+  #   package = pkgs.ollama-vulkan;
+  # };
 }

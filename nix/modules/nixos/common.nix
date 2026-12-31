@@ -80,9 +80,7 @@
   services.resolved.enable = false;
 
   # Firewall
-  networking.firewall.allowedTCPPorts = [
-    22
-  ];
+  networking.firewall.enable = false;
 
   # SSH
   services.openssh = {
