@@ -35,18 +35,6 @@ while [ "$#" -gt 0 ]; do
 done
 
 dotdir=$(CDPATH= cd -P "$(dirname "$0")" && pwd)
-. "$dotdir/scripts/platform.sh"
-detect_platform
-
-# if [ "$os" = "Linux" ] && [ "$distro" = "nixos" ]; then
-#   case "$HOME" in
-#   /tmp/*) ;;
-#   *)
-#     echo 'Error: install.sh can only run on NixOS when $HOME is under /tmp.' >&2
-#     exit 1
-#     ;;
-#   esac
-# fi
 
 backup_root="$HOME/.dotfiles-backup"
 backup_dir=
