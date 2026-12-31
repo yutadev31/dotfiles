@@ -111,4 +111,4 @@ user. Review the script before running it for another user.
 Unless otherwise noted, this repository is licensed under the [MIT License](./LICENSE.txt).
 
 Some files are subject to different licenses. The applicable license notices
-are in [`LICENSES/`](./LICENSES/). The included
+are in [`LICENSES/`](./LICENSES/).
