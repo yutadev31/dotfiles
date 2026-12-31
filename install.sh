@@ -314,11 +314,6 @@ is_managed_link() {
 
   [ -L "$HOME/$path" ] || return 1
 
-  if [ -z "$source" ]; then
-    resolve_source "$dotdir/home/$path"
-    source=$resolved_source
-  fi
-
   target=$(readlink "$HOME/$path")
   case "$target" in
   /*) ;;
@@ -336,11 +331,6 @@ is_managed_etc_link() {
   source=${2:-}
 
   [ -L "/etc/$path" ] || return 1
-
-  if [ -z "$source" ]; then
-    resolve_source "$dotdir/etc/$path"
-    source=$resolved_source
-  fi
 
   target=$(readlink "/etc/$path")
   case "$target" in
@@ -375,7 +365,7 @@ resolve_source() {
   newline='
 '
   case "$selected" in
-  "" | */* | *"$newline"*)
+  "" | */* | *"	"* | *"$newline"*)
     echo "Error: dotmeta must print one file name: $source/dotmeta" >&2
     return 1
     ;;
@@ -398,18 +388,6 @@ preflight() {
 
   managed_list=$(managed_paths dotlist.home.txt) || exit 1
   validate_managed_paths "$managed_list" || exit 1
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if [ ! -e "$dotdir/home/$path" ]; then
-      echo "Error: managed source does not exist: $dotdir/home/$path" >&2
-      exit 1
-    fi
-    resolve_source "$dotdir/home/$path" || exit 1
-
-    if is_managed_link "$path"; then continue; fi
-  done <<EOF
-$managed_list
-EOF
 
   if [ ! -f "$dotdir/dotlist.etc.txt" ]; then
     echo "Error: dotfile list does not exist: $dotdir/dotlist.etc.txt" >&2
@@ -425,38 +403,21 @@ EOF
     }
     sudo -v
   fi
-
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    if [ ! -e "$dotdir/etc/$path" ]; then
-      echo "Error: managed source does not exist: $dotdir/etc/$path" >&2
-      exit 1
-    fi
-    resolve_source "$dotdir/etc/$path" || exit 1
-
-    if is_managed_etc_link "$path"; then continue; fi
-  done <<EOF
-$etc_managed_list
-EOF
 }
 
-build_state() {
-  : >"$new_state"
-
+record_sources() {
   while IFS= read -r path; do
     [ -n "$path" ] || continue
-    resolve_source "$dotdir/home/$path"
-    record_state_path home "$path" "$resolved_source"
-  done <<EOF
-$managed_list
-EOF
+    source=$dotdir/$1/$path
+    if [ ! -e "$source" ]; then
+      echo "Error: managed source does not exist: $source" >&2
+      exit 1
+    fi
 
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    resolve_source "$dotdir/etc/$path"
-    record_state_path etc "$path" "$resolved_source"
+    resolve_source "$source"
+    record_state_path "$1" "$path" "$resolved_source"
   done <<EOF
-$etc_managed_list
+$2
 EOF
 }
 
@@ -531,8 +492,7 @@ create_link() {
 
 install_file() {
   path=${1:?install_file: missing path}
-  resolve_source "$dotdir/home/$path"
-  source=$resolved_source
+  source=$2
 
   # Leave links created by this installer untouched.
   if is_managed_link "$path" "$source"; then return; fi
@@ -564,8 +524,7 @@ ensure_etc_backup_dir() {
 
 install_etc_file() {
   path=${1:?install_etc_file: missing path}
-  resolve_source "$dotdir/etc/$path"
-  source=$resolved_source
+  source=$2
 
   if is_managed_etc_link "$path" "$source"; then return; fi
 
@@ -592,25 +551,12 @@ install_etc_file() {
 }
 
 install_files() {
-  echo "Installing files..."
-
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    install_file "$path"
-  done <<EOF
-$managed_list
-EOF
-}
-
-install_etc_files() {
-  echo "Installing /etc files..."
-
-  while IFS= read -r path; do
-    [ -n "$path" ] || continue
-    install_etc_file "$path"
-  done <<EOF
-$etc_managed_list
-EOF
+  while IFS='	' read -r scope path source; do
+    case "$scope" in
+    home) install_file "$path" "$source" ;;
+    etc) install_etc_file "$path" "$source" ;;
+    esac
+  done <"$new_state"
 }
 
 preflight_uninstall() {
@@ -698,10 +644,10 @@ install() {
   echo "Installing dotfiles..."
 
   preflight
-  build_state
+  record_sources home "$managed_list"
+  record_sources etc "$etc_managed_list"
   remove_stale_links
   install_files
-  install_etc_files
   if [ "$dry_run" = "no" ]; then
     save_state
   fi
