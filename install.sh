@@ -248,9 +248,28 @@ $_selected
 EOF
 }
 
+validate_state() {
+  [ -f "$state_file" ] || return 0
+
+  awk -F '	' '
+    NF != 3 || ($1 != "home" && $1 != "etc") || $3 !~ /^\// ||
+    $2 == "" || $2 ~ /(^|\/)[.][.]?(\/|$)|^\/|\/\/|\/$/ ||
+    seen[$1, $2]++ {
+      print "Error: invalid state entry on line " NR > "/dev/stderr"
+      invalid = 1
+    }
+    END { exit invalid }
+  ' "$state_file"
+}
+
 validate_managed_paths() {
   printf '%s\n' "$1" | awk '
-    NF == 0 { next }
+    $0 == "" { next }
+    /(^|\/)[.][.]?(\/|$)|^\/|\/\/|\/$|\t/ {
+      print "Error: invalid managed path: " $0 > "/dev/stderr"
+      invalid = 1
+      next
+    }
     {
       for (i = 1; i <= count; i++) {
         if ($0 == paths[i] || index($0, paths[i] "/") == 1 || index(paths[i], $0 "/") == 1) {
@@ -306,6 +325,7 @@ is_managed_link() {
   *) target=$(dirname "$HOME/$path")/$target ;;
   esac
 
+  [ "$target" != "$source" ] || return 0
   target_dir=$(CDPATH= cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
   source_dir=$(CDPATH= cd -P "$(dirname "$source")" && pwd)
   [ "$target_dir/$(basename "$target")" = "$source_dir/$(basename "$source")" ]
@@ -328,6 +348,7 @@ is_managed_etc_link() {
   *) target=$(dirname "/etc/$path")/$target ;;
   esac
 
+  [ "$target" != "$source" ] || return 0
   target_dir=$(CDPATH= cd -P "$(dirname "$target")" 2>/dev/null && pwd) || return 1
   source_dir=$(CDPATH= cd -P "$(dirname "$source")" && pwd)
   [ "$target_dir/$(basename "$target")" = "$source_dir/$(basename "$source")" ]
@@ -397,7 +418,7 @@ EOF
 
   etc_managed_list=$(managed_paths dotlist.etc.txt) || exit 1
   validate_managed_paths "$etc_managed_list" || exit 1
-  if [ -n "$etc_managed_list" ] && [ "$dry_run" = no ] && [ "$(id -u)" -ne 0 ]; then
+  if { [ -n "$etc_managed_list" ] || { [ -f "$state_file" ] && grep -q "^etc	" "$state_file"; }; } && [ "$dry_run" = no ] && [ "$(id -u)" -ne 0 ]; then
     command -v sudo >/dev/null 2>&1 || {
       echo 'Error: sudo is required to install files under /etc.' >&2
       exit 1
@@ -664,6 +685,10 @@ uninstall_links() {
 }
 
 finish() {
+  if [ -n "$etc_backup_dir" ]; then
+    echo "Backups are available in $etc_backup_dir"
+  fi
+
   if [ -n "$backup_dir" ]; then
     echo "Backups are available in $backup_dir"
   fi
@@ -687,6 +712,8 @@ install() {
     echo "Installed dotfiles successfully."
   fi
 }
+
+validate_state
 
 if [ "$uninstall" = yes ]; then
   operation=uninstallation
