@@ -17,6 +17,10 @@ in
 
   programs.obs-studio = {
     enable = true;
+    plugins = [
+      pkgs.obs-studio-plugins.wlrobs
+      flake.packages.${system}.obs-hyprland-capture
+    ];
   };
 
   home = {
