@@ -15,6 +15,10 @@ in
     flake.homeModules.common
   ];
 
+  programs.obs-studio = {
+    enable = true;
+  };
+
   home = {
     inherit username homeDirectory;
 
